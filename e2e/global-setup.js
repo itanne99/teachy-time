@@ -5,7 +5,8 @@ export default async function globalSetup() {
   let isRunning = false
 
   try {
-    const res = await fetch('http://127.0.0.1:54321/auth/v1/health', { signal: AbortSignal.timeout(3000) })
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'http://127.0.0.1:54328'
+    const res = await fetch(`${supabaseUrl}/auth/v1/health`, { signal: AbortSignal.timeout(3000) })
     if (res.ok || res.status < 500) {
       isRunning = true
     }
