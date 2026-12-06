@@ -2,7 +2,7 @@ import createClient from '@/supabase/api'
 import { DAYS_OF_WEEK } from '@/config/constants'
 import { getAppConfig } from '@/services/configService'
 import { applyRateLimit } from '@/services/rateLimitService'
-import { sanitizeString, validateTime, validateDayOfWeek, validatePositiveInt } from '@/services/validationService'
+import { sanitizeString, validateTime, validateDayOfWeek, validatePositiveInt, validateHexColor, validateBlockEmoji } from '@/services/validationService'
 
 async function getAuthUserId(supabase) {
   const { data: { user }, error } = await supabase.auth.getUser()
@@ -80,7 +80,7 @@ export default async function handler(req, res) {
           return;
         }
 
-        let queryBuilder = supabase.from('alarms').select('id, label, day_of_week, start_time, end_time, user_id, schedule_id, play_sound, sound_id, play_warning_sound, warning_sound_id');
+        let queryBuilder = supabase.from('alarms').select('id, label, day_of_week, start_time, end_time, user_id, schedule_id, play_sound, sound_id, play_warning_sound, warning_sound_id, block_color, block_emoji');
 
         queryBuilder = queryBuilder.eq('user_id', userId).eq('schedule_id', schedule_id);
 
@@ -128,7 +128,7 @@ export default async function handler(req, res) {
 
     case 'PUT':
       try {
-        const { day_of_week, start_time, end_time, label, schedule_id, play_sound, sound_id, play_warning_sound, warning_sound_id } = body
+        const { day_of_week, start_time, end_time, label, schedule_id, play_sound, sound_id, play_warning_sound, warning_sound_id, block_color, block_emoji } = body
 
         if ((!day_of_week && day_of_week !== 0) || !start_time || !end_time || !label || !schedule_id) {
           res.status(400).json({ error: 'Missing required fields: day_of_week, start_time, end_time, label, schedule_id.' })
@@ -147,6 +147,16 @@ export default async function handler(req, res) {
 
         if (!validatePositiveInt(schedule_id)) {
           res.status(400).json({ error: 'Schedule ID must be a valid positive integer.' })
+          return
+        }
+
+        if (!validateHexColor(block_color)) {
+          res.status(400).json({ error: 'Invalid block_color. Expected a 6-digit hex color like #4582ec.' })
+          return
+        }
+
+        if (!validateBlockEmoji(block_emoji)) {
+          res.status(400).json({ error: 'Invalid block_emoji. Expected an emoji character.' })
           return
         }
 
@@ -188,7 +198,9 @@ export default async function handler(req, res) {
             play_sound: play_sound || false,
             sound_id: sound_id || null,
             play_warning_sound: play_warning_sound || false,
-            warning_sound_id: warning_sound_id || null
+            warning_sound_id: warning_sound_id || null,
+            block_color: block_color ? block_color.trim() : null,
+            block_emoji: block_emoji ? sanitizeString(block_emoji, 16) : null
           }])
           .select()
           .single();
@@ -207,7 +219,7 @@ export default async function handler(req, res) {
 
     case 'PATCH':
       try {
-        const { id, start_time, end_time, label, play_sound, sound_id, play_warning_sound, warning_sound_id } = body
+        const { id, start_time, end_time, label, play_sound, sound_id, play_warning_sound, warning_sound_id, block_color, block_emoji } = body
         if (!validatePositiveInt(id)) {
           res.status(400).json({ error: 'Timer ID is required and must be a valid positive integer.' })
           return
@@ -220,6 +232,16 @@ export default async function handler(req, res) {
 
         if (end_time && !validateTime(end_time)) {
           res.status(400).json({ error: 'Invalid end time format.' })
+          return
+        }
+
+        if (block_color !== undefined && !validateHexColor(block_color)) {
+          res.status(400).json({ error: 'Invalid block_color. Expected a 6-digit hex color like #4582ec.' })
+          return
+        }
+
+        if (block_emoji !== undefined && !validateBlockEmoji(block_emoji)) {
+          res.status(400).json({ error: 'Invalid block_emoji. Expected an emoji character.' })
           return
         }
 
@@ -253,8 +275,8 @@ export default async function handler(req, res) {
           res.status(403).json({ error: 'Forbidden: You do not own this timer.' });
           return;
         }
-        if (!start_time && !end_time && sanitizedLabel === undefined && play_sound === undefined && sound_id === undefined && play_warning_sound === undefined && warning_sound_id === undefined) {
-          res.status(400).json({ error: 'No update data provided for start_time, end_time, label, play_sound, sound_id, play_warning_sound, or warning_sound_id.' });
+        if (!start_time && !end_time && sanitizedLabel === undefined && play_sound === undefined && sound_id === undefined && play_warning_sound === undefined && warning_sound_id === undefined && block_color === undefined && block_emoji === undefined) {
+          res.status(400).json({ error: 'No update data provided for start_time, end_time, label, play_sound, sound_id, play_warning_sound, warning_sound_id, block_color, or block_emoji.' });
           return;
         }
 
@@ -266,6 +288,8 @@ export default async function handler(req, res) {
         if (sound_id !== undefined) updatePayload.sound_id = sound_id;
         if (play_warning_sound !== undefined) updatePayload.play_warning_sound = play_warning_sound;
         if (warning_sound_id !== undefined) updatePayload.warning_sound_id = warning_sound_id;
+        if (block_color !== undefined) updatePayload.block_color = block_color ? block_color.trim() : null;
+        if (block_emoji !== undefined) updatePayload.block_emoji = block_emoji ? sanitizeString(block_emoji, 16) : null;
 
         // New validation: If both start_time and end_time are provided or derived, check their relation
         const newStartTime = updatePayload.start_time || alarmToUpdate.start_time;

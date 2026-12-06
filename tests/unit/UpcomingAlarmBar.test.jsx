@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import React from 'react'
 import { render, act } from '@testing-library/react'
-import UpcomingAlarmBar from '@/components/UpcomingAlarm/UpcomingAlarmBar'
+import UpcomingAlarmBar from '@/components/UpcomingAlarm/UpcomingAlarmBar.jsx'
 import { useAudioStore } from '@/services/stores/useAudioStore'
 
 describe('UpcomingAlarmBar Audio Triggering Lifecycle', () => {
@@ -162,5 +162,27 @@ describe('UpcomingAlarmBar Audio Triggering Lifecycle', () => {
       vi.advanceTimersByTime(10000)
     })
     expect(useAudioStore.getState().isPlaying).toBe(false)
+  })
+
+  it('renders block_emoji and custom block_color on active timer header', () => {
+    vi.setSystemTime(new Date(2026, 7, 19, 9, 30, 0))
+
+    const alarms = [
+      {
+        id: 104,
+        day_of_week: 3,
+        start_time: '09:00:00',
+        end_time: '10:00:00',
+        label: 'Reading',
+        block_emoji: '📚',
+        block_color: '#6f42c1',
+      },
+    ]
+
+    const { container } = render(<UpcomingAlarmBar alarms={alarms} />)
+    const heading = container.querySelector('h2')
+    expect(heading?.textContent).toBe('📚 Reading')
+    const header = heading?.parentElement
+    expect(header?.style.background).toContain('rgb(111, 66, 193)')
   })
 })

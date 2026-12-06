@@ -117,7 +117,7 @@ function UpcomingAlarmBar({ alarms }) {
       setNextAlarm(nextUpcomingSegment);
 
       if (activeSegment) {
-        setCurrentAlarmLabel(activeSegment.label);
+        setCurrentAlarmLabel(`${activeSegment.block_emoji ? `${activeSegment.block_emoji} ` : ""}${activeSegment.label}`);
         setStatusLabel("Active");
         const [startHour, startMinute] = activeSegment.start_time.split(":").map(Number);
         const [endHour, endMinute] = activeSegment.end_time.split(":").map(Number);
@@ -133,7 +133,7 @@ function UpcomingAlarmBar({ alarms }) {
           endAlarmTimeoutRef.current = setTimeout(findActiveAndNextSegments, timeUntilEnd + 50);
         }
       } else if (nextUpcomingSegment) {
-        setCurrentAlarmLabel(`Upcoming: ${nextUpcomingSegment.label}`);
+        setCurrentAlarmLabel(`Upcoming: ${nextUpcomingSegment.block_emoji ? `${nextUpcomingSegment.block_emoji} ` : ""}${nextUpcomingSegment.label}`);
         setStatusLabel("Waiting");
         setSegmentDuration(0);
       } else {
@@ -270,15 +270,26 @@ function UpcomingAlarmBar({ alarms }) {
     );
   };
 
+  const getHeaderTextColor = (hex) => {
+    if (!hex || !/^#[0-9A-Fa-f]{6}$/.test(hex)) return "#ffffff";
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return (r * 299 + g * 587 + b * 114) / 1000 >= 150 ? "#1a1a1a" : "#ffffff";
+  };
+
   const getHeaderGradient = () => {
+    if (currentAlarm?.block_color) {
+      return `linear-gradient(135deg, ${currentAlarm.block_color} 0%, color-mix(in srgb, ${currentAlarm.block_color} 80%, #000) 100%)`;
+    }
     if (currentAlarm) return "linear-gradient(135deg, #02b875 0%, #029e65 100%)";
     if (statusLabel === "Complete") return "linear-gradient(135deg, #6c757d 0%, #495057 100%)";
     return "linear-gradient(135deg, #4582ec 0%, #3469c7 100%)";
   };
 
+  const headerTextColor = currentAlarm?.block_color ? getHeaderTextColor(currentAlarm.block_color) : "#ffffff";
+
   return (
     <div className="upcoming-alarm-bar w-100 shadow-sm" style={{ borderRadius: "var(--tt-radius-lg)", overflow: "hidden" }}>
-      <div className="text-white p-4 pb-2" style={{ background: getHeaderGradient() }}>
+      <div className="p-4 pb-2" style={{ background: getHeaderGradient(), color: headerTextColor }}>
         <div className="d-flex align-items-center justify-content-between mb-2">
           <h5 className="mb-0 fw-semibold opacity-75 d-flex align-items-center">
             {currentAlarm ? <HourglassSplit className="me-2" size={20} /> : <Clock className="me-2" size={20} />}
@@ -297,7 +308,7 @@ function UpcomingAlarmBar({ alarms }) {
           {currentAlarm ? (
             <>
               <div className="text-muted mb-1 small">
-                {nextAlarm ? `Next: ${nextAlarm.label} at ${CommonUtils.formatTime(nextAlarm.start_time)}` : "Final timer for today"}
+                {nextAlarm ? `Next: ${nextAlarm.block_emoji ? `${nextAlarm.block_emoji} ` : ""}${nextAlarm.label} at ${CommonUtils.formatTime(nextAlarm.start_time)}` : "Final timer for today"}
               </div>
               <div className="display-3 fw-bold tt-countdown text-dark">{formatTimeLeft(timeLeftInCurrentSegment)}</div>
             </>

@@ -43,6 +43,8 @@ export default function EditAlarms() {
       start_time: "00:00",
       end_time: "00:00",
       label: "New Timer",
+      block_color: null,
+      block_emoji: null,
     };
     setEditingAlarm(newAlarm);
     setValidationError(null);
@@ -94,7 +96,18 @@ export default function EditAlarms() {
     const endpoint = API_ENDPOINTS.ALARMS
 
     const body = isUpdating
-      ? { id: alarmToSave.id, start_time: alarmToSave.start_time, end_time: alarmToSave.end_time, label: alarmToSave.label, play_sound: alarmToSave.play_sound, sound_id: alarmToSave.sound_id, play_warning_sound: alarmToSave.play_warning_sound, warning_sound_id: alarmToSave.warning_sound_id }
+      ? {
+        id: alarmToSave.id,
+        start_time: alarmToSave.start_time,
+        end_time: alarmToSave.end_time,
+        label: alarmToSave.label,
+        play_sound: alarmToSave.play_sound,
+        sound_id: alarmToSave.sound_id,
+        play_warning_sound: alarmToSave.play_warning_sound,
+        warning_sound_id: alarmToSave.warning_sound_id,
+        block_color: alarmToSave.block_color || null,
+        block_emoji: alarmToSave.block_emoji || null,
+      }
       : {
         ...alarmToSave,
         user_id: user.id,
@@ -104,6 +117,8 @@ export default function EditAlarms() {
         sound_id: alarmToSave.sound_id || null,
         play_warning_sound: alarmToSave.play_warning_sound || false,
         warning_sound_id: alarmToSave.warning_sound_id || null,
+        block_color: alarmToSave.block_color || null,
+        block_emoji: alarmToSave.block_emoji || null,
       }
 
     try {
@@ -178,6 +193,8 @@ export default function EditAlarms() {
               start_time: alarm.start_time,
               end_time: alarm.end_time,
               label: alarm.label,
+              block_color: alarm.block_color || null,
+              block_emoji: alarm.block_emoji || null,
             }),
           })
           const newAlarm = await response.json();
@@ -237,7 +254,21 @@ export default function EditAlarms() {
         accessorKey: "label",
         header: "Label",
         size: "40%",
-        cell: ({ row }) => <span>{row.original.label}</span>,
+        cell: ({ row }) => (
+          <div className="d-flex align-items-center gap-2">
+            {row.original.block_color && (
+              <span
+                className="rounded-circle flex-shrink-0"
+                style={{ width: "10px", height: "10px", backgroundColor: row.original.block_color }}
+                aria-hidden="true"
+              />
+            )}
+            <span>
+              {row.original.block_emoji ? `${row.original.block_emoji} ` : ""}
+              {row.original.label}
+            </span>
+          </div>
+        ),
       },
       {
         id: "sound",

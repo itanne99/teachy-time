@@ -1,9 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { Modal, Button, Form, Alert, Spinner } from 'react-bootstrap';
-import { Clock, Tag, ExclamationTriangle, MusicNoteBeamed, VolumeUp, Bell } from 'react-bootstrap-icons';
+import { Clock, Tag, ExclamationTriangle, MusicNoteBeamed, VolumeUp, Bell, Palette, EmojiSmile } from 'react-bootstrap-icons';
 import { useAudioStore } from '@/services/stores/useAudioStore';
 import { useConfigStore } from '@/services/stores/useConfigStore';
 import { PRESET_CHIMES, PRESET_WARNING_CHIMES } from '@/config/chimes';
+
+const PALETTE = [
+  '#4582ec', '#02b875', '#f0ad4e', '#d9534f',
+  '#6f42c1', '#20c997', '#fd7e14', '#e83e8c',
+  '#17a2b8', '#6610f2', '#28a745', '#6c757d',
+];
+
+const SUGGESTED_EMOJIS = ['🌅', '✏️', '📚', '🧮', '🔬', '🎨', '🎵', '🏃', '🍽️', '⏰', '🧹', '🚗'];
 
 export const AlterAlarm = ({ show, onHide, onSave, alarm, day, validationError }) => {
   const [currentAlarm, setCurrentAlarm] = useState(alarm)
@@ -86,6 +94,116 @@ export const AlterAlarm = ({ show, onHide, onSave, alarm, day, validationError }
               value={currentAlarm?.label || ''}
               onChange={(e) => handleChange('label', e.target.value)}
               maxLength={maxLabelLength}
+            />
+          </Form.Group>
+
+          <Form.Group className="mt-3" controlId="formAlarmColor">
+            <Form.Label className="small fw-semibold text-muted d-block mb-1">
+              <Palette size={14} className="me-1" />
+              Block Color
+            </Form.Label>
+            <div className="d-flex flex-nowrap align-items-center gap-2 overflow-x-auto py-1 px-1">
+              <button
+                type="button"
+                aria-label="No color"
+                title="No color"
+                aria-pressed={!currentAlarm?.block_color}
+                onClick={() => handleChange('block_color', null)}
+                className="rounded-circle border-0 p-0 flex-shrink-0 cursor-pointer"
+                style={{
+                  width: '24px',
+                  height: '24px',
+                  background: 'linear-gradient(135deg, #ffffff calc(50% - 1.5px), #dc3545 calc(50% - 1.5px), #dc3545 calc(50% + 1.5px), #ffffff calc(50% + 1.5px))',
+                  cursor: 'pointer',
+                  outline: currentAlarm?.block_color ? '1px solid rgba(0,0,0,0.2)' : '2px solid #212529',
+                  outlineOffset: '2px',
+                  transition: 'transform 150ms ease',
+                }}
+              />
+              {PALETTE.map((hex) => {
+                const isSelected = currentAlarm?.block_color?.toLowerCase() === hex.toLowerCase();
+                return (
+                  <button
+                    key={hex}
+                    type="button"
+                    aria-label={`Select color ${hex}`}
+                    aria-pressed={isSelected}
+                    onClick={() => handleChange('block_color', isSelected ? null : hex)}
+                    className="rounded-circle border-0 p-0 flex-shrink-0 cursor-pointer"
+                    style={{
+                      width: '24px',
+                      height: '24px',
+                      backgroundColor: hex,
+                      cursor: 'pointer',
+                      outline: isSelected ? '2px solid #212529' : '1px solid rgba(0,0,0,0.15)',
+                      outlineOffset: '2px',
+                      transition: 'transform 150ms ease',
+                    }}
+                  />
+                );
+              })}
+              <input
+                type="color"
+                aria-label="Custom block color"
+                value={currentAlarm?.block_color || '#4582ec'}
+                onChange={(e) => handleChange('block_color', e.target.value)}
+                className="form-control form-control-color p-0 border-0 flex-shrink-0"
+                style={{ width: '26px', height: '26px', cursor: 'pointer' }}
+                title="Pick custom color"
+              />
+            </div>
+          </Form.Group>
+
+          <Form.Group className="mt-3" controlId="formAlarmEmoji">
+            <Form.Label className="small fw-semibold text-muted d-block mb-1">
+              <EmojiSmile size={14} className="me-1" />
+              Emoji
+            </Form.Label>
+            <div className="d-flex flex-wrap align-items-center gap-1 mb-2">
+              <button
+                type="button"
+                aria-label="No emoji"
+                title="No emoji"
+                aria-pressed={!currentAlarm?.block_emoji}
+                onClick={() => handleChange('block_emoji', null)}
+                className={`btn btn-sm d-inline-flex align-items-center justify-content-center ${currentAlarm?.block_emoji ? 'btn-outline-secondary' : 'btn-primary'}`}
+                style={{ cursor: 'pointer', minWidth: '42px', padding: '4px 6px', height: '38px' }}
+              >
+                <span
+                  className="rounded-circle d-inline-block"
+                  aria-hidden="true"
+                  style={{
+                    width: '22px',
+                    height: '22px',
+                    background: 'linear-gradient(135deg, #ffffff calc(50% - 1.5px), #dc3545 calc(50% - 1.5px), #dc3545 calc(50% + 1.5px), #ffffff calc(50% + 1.5px))',
+                    border: '1px solid rgba(0,0,0,0.2)',
+                  }}
+                />
+              </button>
+              {SUGGESTED_EMOJIS.map((emoji) => {
+                const isSelected = currentAlarm?.block_emoji === emoji;
+                return (
+                  <button
+                    key={emoji}
+                    type="button"
+                    aria-label={`Select emoji ${emoji}`}
+                    aria-pressed={isSelected}
+                    onClick={() => handleChange('block_emoji', isSelected ? null : emoji)}
+                    className={`btn btn-sm ${isSelected ? 'btn-primary' : 'btn-outline-secondary'}`}
+                    style={{ cursor: 'pointer', fontSize: '1.35rem', lineHeight: 1.2, minWidth: '42px', padding: '4px 6px' }}
+                  >
+                    {emoji}
+                  </button>
+                );
+              })}
+            </div>
+            <Form.Control
+              type="text"
+              size="sm"
+              placeholder="Or type/paste an emoji"
+              value={currentAlarm?.block_emoji || ''}
+              onChange={(e) => handleChange('block_emoji', e.target.value || null)}
+              maxLength={16}
             />
           </Form.Group>
 
