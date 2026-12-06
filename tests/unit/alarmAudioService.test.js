@@ -283,4 +283,34 @@ describe('alarmAudioService - Audio Trigger State Machine', () => {
     // Must be suppressed
     expect(res2.triggeredAudio).toBeNull()
   })
+
+  it('uses activeSegment.warning_lead_minutes override when set', () => {
+    const alarm = {
+      id: 105,
+      start_time: '09:00:00',
+      end_time: '10:00:00',
+      label: 'Art',
+      play_sound: true,
+      play_warning_sound: true,
+      warning_lead_minutes: 10,
+    }
+    const startTime = new Date(2026, 7, 19, 9, 0, 0)
+    const endTime = new Date(2026, 7, 19, 10, 0, 0)
+
+    // 8 minutes before end: outside global 3m, inside per-alarm 10m
+    const res = evaluateAlarmAudioTriggers({
+      alarms: [alarm],
+      activeSegment: alarm,
+      segmentStartTime: startTime,
+      segmentEndTime: endTime,
+      tracker: { ...createInitialAlarmTracker(), alarmId: 105 },
+      now: new Date(2026, 7, 19, 9, 52, 0),
+      warningLeadMinutes: 3,
+      resolveAudioSrc,
+      resolveWarningAudioSrc,
+    })
+
+    expect(res.triggeredAudio?.type).toBe('warning')
+    expect(res.nextTracker.warningTriggered).toBe(true)
+  })
 })

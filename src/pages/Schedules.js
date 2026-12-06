@@ -3,7 +3,7 @@ import { Container, Table, Button, Form, Modal, Alert, Card, Badge } from "react
 import { useAuthStore } from "@/services/stores/useAuthStore"
 import { useScheduleStore } from "@/services/stores/useScheduleStore"
 import { useConfigStore } from "@/services/stores/useConfigStore"
-import { PlusCircle, PencilSquare, Trash2, Calendar3, CheckCircle, CalendarX, ExclamationTriangle } from "react-bootstrap-icons"
+import { PlusCircle, PencilSquare, Trash2, Calendar3, CheckCircle, CalendarX, ExclamationTriangle, Star } from "react-bootstrap-icons"
 import { API_ENDPOINTS } from "@/config/constants"
 
 export default function Schedules() {
@@ -23,6 +23,11 @@ export default function Schedules() {
 
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [pendingDelete, setPendingDelete] = useState(null);
+
+  const defaultScheduleId =
+    schedules.find(s => s.is_default)?.id ??
+    schedules.find(s => s.name.toLowerCase() === "main")?.id ??
+    schedules[0]?.id;
 
   const fetchSchedules = async () => {
     if (!session) return;
@@ -85,9 +90,32 @@ export default function Schedules() {
     }
   };
 
+  const handleSetDefault = async (scheduleId) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await fetch(API_ENDPOINTS.SCHEDULES, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: scheduleId, is_default: true }),
+      });
+
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || "Failed to set default schedule");
+      }
+
+      await fetchSchedules();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const requestDelete = (id, name) => {
-    if (name.toLowerCase() === "main") {
-      setError("You cannot delete the Main schedule.");
+    if (id === defaultScheduleId) {
+      setError("You cannot delete the default schedule.");
       return;
     }
     setPendingDelete({ id, name });
@@ -111,8 +139,8 @@ export default function Schedules() {
       }
 
       if (currentScheduleId === pendingDelete.id) {
-        const main = schedules.find(s => s.name.toLowerCase() === "main");
-        if (main) setCurrentScheduleId(main.id);
+        const fallback = schedules.find(s => s.id === defaultScheduleId) || schedules.find(s => s.id !== pendingDelete.id);
+        if (fallback) setCurrentScheduleId(fallback.id);
       }
 
       await fetchSchedules();
@@ -162,7 +190,7 @@ export default function Schedules() {
                       <div className="d-flex align-items-center gap-2">
                         {schedule.id === currentScheduleId && <CheckCircle size={16} className="text-success flex-shrink-0" />}
                         <span className="fw-semibold">{schedule.name}</span>
-                        {schedule.name.toLowerCase() === "main" && (
+                        {schedule.id === defaultScheduleId && (
                           <Badge bg="info">Default</Badge>
                         )}
                       </div>
@@ -176,6 +204,19 @@ export default function Schedules() {
                     </td>
                     <td className="text-end">
                       <div className="d-flex gap-2 justify-content-end">
+                        {schedule.id !== defaultScheduleId && (
+                          <Button
+                            variant="outline-warning"
+                            size="sm"
+                            className="cursor-pointer"
+                            onClick={() => handleSetDefault(schedule.id)}
+                            disabled={loading}
+                            title="Set as Default"
+                            aria-label="Set as Default"
+                          >
+                            <Star size={16} />
+                          </Button>
+                        )}
                         <Button 
                           variant="outline-primary" 
                           size="sm"
@@ -184,7 +225,7 @@ export default function Schedules() {
                         >
                           <PencilSquare size={16} />
                         </Button>
-                        {schedule.name.toLowerCase() !== "main" && (
+                        {schedule.id !== defaultScheduleId && (
                           <Button 
                             variant="outline-danger" 
                             size="sm"

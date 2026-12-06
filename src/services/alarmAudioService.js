@@ -89,7 +89,7 @@ export function evaluateAlarmAudioTriggers({
     !nextTracker.warningTriggered &&
     segmentEndTime
   ) {
-    const warningThresholdMs = (warningLeadMinutes || 3) * 60 * 1000
+    const warningThresholdMs = (activeSegment.warning_lead_minutes || warningLeadMinutes || 3) * 60 * 1000
     const timeUntilEnd = segmentEndTime.getTime() - nowMs
     if (timeUntilEnd > 0 && timeUntilEnd <= warningThresholdMs) {
       nextTracker.warningTriggered = true

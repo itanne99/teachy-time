@@ -66,3 +66,22 @@ export function validateEmail(email) {
   if (!email || typeof email !== 'string') return false
   return EMAIL_REGEX.test(email.trim())
 }
+
+/**
+ * Validates optional 6-digit hex color (#RRGGBB).
+ */
+export function validateHexColor(color) {
+  if ([null, undefined, ''].includes(color)) return true
+  if (typeof color !== 'string') return false
+  return /^#[0-9A-Fa-f]{6}$/.test(color.trim())
+}
+
+/**
+ * Validates optional single-emoji string (allows null/empty).
+ */
+export function validateBlockEmoji(emoji) {
+  if ([null, undefined, ''].includes(emoji)) return true
+  if (typeof emoji !== 'string') return false
+  const cleaned = sanitizeString(emoji, 16)
+  return Boolean(cleaned) && /^\p{Extended_Pictographic}/u.test(cleaned)
+}

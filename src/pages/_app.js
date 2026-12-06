@@ -63,9 +63,9 @@ export default function App({ Component, pageProps }) {
           if (response.ok) {
             setSchedules(data);
             if (!currentScheduleId) {
-              const mainSchedule = data.find(s => s.name.toLowerCase() === 'main') || data[0];
-              if (mainSchedule) {
-                setCurrentScheduleId(mainSchedule.id);
+              const defaultSchedule = data.find(s => s.is_default) || data.find(s => s.name.toLowerCase() === 'main') || data[0];
+              if (defaultSchedule) {
+                setCurrentScheduleId(defaultSchedule.id);
               }
             }
           }

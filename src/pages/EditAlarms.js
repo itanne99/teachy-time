@@ -5,7 +5,7 @@ import CommonUtils from "@/services/CommonUtils"
 import { AlterAlarm } from "@/components/models/AlterAlarm"
 import { ConfirmModal } from "@/components/models/ConfirmModal"
 import { PlusCircle, PencilSquare, Trash2, Copy, Clock, CalendarX, CheckCircle, ExclamationTriangle } from "react-bootstrap-icons"
-import { PRESET_WARNING_CHIMES } from "@/config/chimes"
+import { PRESET_CHIMES, PRESET_WARNING_CHIMES } from "@/config/chimes"
 import { DAYS_OF_WEEK, API_ENDPOINTS } from "@/config/constants"
 import { useAlarmStore } from "@/services/stores/useAlarmStore"
 import { useAuthStore } from "@/services/stores/useAuthStore"
@@ -43,6 +43,8 @@ export default function EditAlarms() {
       start_time: "00:00",
       end_time: "00:00",
       label: "New Timer",
+      block_color: null,
+      block_emoji: null,
     };
     setEditingAlarm(newAlarm);
     setValidationError(null);
@@ -94,7 +96,19 @@ export default function EditAlarms() {
     const endpoint = API_ENDPOINTS.ALARMS
 
     const body = isUpdating
-      ? { id: alarmToSave.id, start_time: alarmToSave.start_time, end_time: alarmToSave.end_time, label: alarmToSave.label, play_sound: alarmToSave.play_sound, sound_id: alarmToSave.sound_id, play_warning_sound: alarmToSave.play_warning_sound, warning_sound_id: alarmToSave.warning_sound_id }
+      ? {
+        id: alarmToSave.id,
+        start_time: alarmToSave.start_time,
+        end_time: alarmToSave.end_time,
+        label: alarmToSave.label,
+        play_sound: alarmToSave.play_sound,
+        sound_id: alarmToSave.sound_id,
+        play_warning_sound: alarmToSave.play_warning_sound,
+        warning_sound_id: alarmToSave.warning_sound_id,
+        warning_lead_minutes: alarmToSave.warning_lead_minutes || null,
+        block_color: alarmToSave.block_color || null,
+        block_emoji: alarmToSave.block_emoji || null,
+      }
       : {
         ...alarmToSave,
         user_id: user.id,
@@ -104,6 +118,9 @@ export default function EditAlarms() {
         sound_id: alarmToSave.sound_id || null,
         play_warning_sound: alarmToSave.play_warning_sound || false,
         warning_sound_id: alarmToSave.warning_sound_id || null,
+        warning_lead_minutes: alarmToSave.warning_lead_minutes || null,
+        block_color: alarmToSave.block_color || null,
+        block_emoji: alarmToSave.block_emoji || null,
       }
 
     try {
@@ -178,6 +195,13 @@ export default function EditAlarms() {
               start_time: alarm.start_time,
               end_time: alarm.end_time,
               label: alarm.label,
+              play_sound: alarm.play_sound || false,
+              sound_id: alarm.sound_id || null,
+              play_warning_sound: alarm.play_warning_sound || false,
+              warning_sound_id: alarm.warning_sound_id || null,
+              warning_lead_minutes: alarm.warning_lead_minutes || null,
+              block_color: alarm.block_color || null,
+              block_emoji: alarm.block_emoji || null,
             }),
           })
           const newAlarm = await response.json();
@@ -237,7 +261,21 @@ export default function EditAlarms() {
         accessorKey: "label",
         header: "Label",
         size: "40%",
-        cell: ({ row }) => <span>{row.original.label}</span>,
+        cell: ({ row }) => (
+          <div className="d-flex align-items-center gap-2">
+            {row.original.block_color && (
+              <span
+                className="rounded-circle flex-shrink-0"
+                style={{ width: "10px", height: "10px", backgroundColor: row.original.block_color }}
+                aria-hidden="true"
+              />
+            )}
+            <span>
+              {row.original.block_emoji ? `${row.original.block_emoji} ` : ""}
+              {row.original.label}
+            </span>
+          </div>
+        ),
       },
       {
         id: "sound",
@@ -245,13 +283,11 @@ export default function EditAlarms() {
         size: "18%",
         cell: ({ row }) => {
           const alarm = row.original;
-          const hasSounds = userSounds.length > 0;
           return (
             <div className="d-flex align-items-center gap-2">
               <Form.Check
                 type="checkbox"
                 checked={!!alarm.play_sound}
-                disabled={!hasSounds}
                 onChange={(e) => {
                   const updated = { ...alarm, play_sound: e.target.checked };
                   setAlarms({
@@ -259,9 +295,8 @@ export default function EditAlarms() {
                     [activeDay]: alarms[activeDay].map(a => a.id === alarm.id ? updated : a),
                   });
                 }}
-                title={!hasSounds ? "Upload sounds in your Profile first" : undefined}
               />
-              {alarm.play_sound && hasSounds && (
+              {alarm.play_sound && (
                 <Form.Select
                   size="sm"
                   value={alarm.sound_id || "__default__"}
@@ -275,9 +310,18 @@ export default function EditAlarms() {
                   }}
                 >
                   <option value="__default__">Default</option>
-                  {userSounds.map(s => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
+                  <optgroup label="Preset Chimes">
+                    {PRESET_CHIMES.map(s => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </optgroup>
+                  {userSounds.length > 0 && (
+                    <optgroup label="My Sounds">
+                      {userSounds.map(s => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </optgroup>
+                  )}
                 </Form.Select>
               )}
             </div>
@@ -317,12 +361,23 @@ export default function EditAlarms() {
                   }}
                 >
                   <option value="__default__">Default</option>
-                  {PRESET_WARNING_CHIMES.map(s => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
-                  {userSounds.map(s => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
+                  <optgroup label="Warning Chimes">
+                    {PRESET_WARNING_CHIMES.map(s => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Preset Chimes">
+                    {PRESET_CHIMES.map(s => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </optgroup>
+                  {userSounds.length > 0 && (
+                    <optgroup label="My Sounds">
+                      {userSounds.map(s => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </optgroup>
+                  )}
                 </Form.Select>
               )}
             </div>
