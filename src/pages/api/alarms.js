@@ -1,20 +1,29 @@
-import createClient from "@/supabase/api";
-import supabaseService from "@/supabase/supabaseService";
+import createClient from '@/supabase/api'
+import { DAYS_OF_WEEK } from '@/config/constants'
+import { getAppConfig } from '@/services/configService'
+import { applyRateLimit } from '@/services/rateLimitService'
+import { sanitizeString, validateTime, validateDayOfWeek, validatePositiveInt, validateHexColor, validateBlockEmoji } from '@/services/validationService'
+
+async function getAuthUserId(supabase) {
+  const { data: { user }, error } = await supabase.auth.getUser()
+  if (error || !user) {
+    return { userId: null, error: 'Unauthorized' }
+  }
+  return { userId: user.id, error: null }
+}
 
 export default async function handler(req, res) {
-  const { method, query, body } = req;
+  if (!(await applyRateLimit(req, res, { limit: 100, windowMs: 60_000 }))) return;
 
-  const daysOfWeekMap = {
-    0: 'Sunday',
-    1: 'Monday',
-    2: 'Tuesday',
-    3: 'Wednesday',
-    4: 'Thursday',
-    5: 'Friday',
-    6: 'Saturday',
-  };
+  const { method, body } = req
 
   const supabase = createClient(req, res);
+
+  const { userId, error: authError } = await getAuthUserId(supabase);
+  if (authError) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return;
+  }
 
   // Helper function to check for existing alarms
   const checkExistingAlarm = async (alarmIdentifier, user_id, schedule_id) => {
@@ -62,89 +71,120 @@ export default async function handler(req, res) {
   };
 
   switch (method) {
-    case 'POST': // Or POST for fetching with a body
-      // Fetch alarms, optionally filtered by day
+    case 'GET':
       try {
-        const { user_id, schedule_id } = body;
+        const { schedule_id } = req.query;
 
-        // If no user_id provided, return error
-        if (!user_id || !schedule_id) {
-          res.status(400).json({ error: 'User ID and Schedule ID are required.' });
+        if (!validatePositiveInt(schedule_id)) {
+          res.status(400).json({ error: 'Schedule ID is required and must be a valid positive integer.' });
           return;
         }
 
-        // Explicitly select columns to exclude 'time'
-        let queryBuilder = supabase.from('alarms').select('id, label, day_of_week, start_time, end_time, user_id, schedule_id');
+        let queryBuilder = supabase.from('alarms').select('id, label, day_of_week, start_time, end_time, user_id, schedule_id, play_sound, sound_id, play_warning_sound, warning_sound_id, warning_lead_minutes, block_color, block_emoji');
 
-        queryBuilder = queryBuilder.eq('user_id', user_id).eq('schedule_id', schedule_id);
+        queryBuilder = queryBuilder.eq('user_id', userId).eq('schedule_id', schedule_id);
 
-        const { data, error } = await queryBuilder.order('start_time', { ascending: true }); // Order by start_time
+        const [{ data: alarmsData, error: alarmsError }, { data: soundsData }] = await Promise.all([
+          queryBuilder.order('start_time', { ascending: true }),
+          supabase.from('alarm_sounds').select('id, storage_url').eq('user_id', userId)
+        ]);
 
-        if (data) {
-          const transformedData = {
-            'Sunday': [],
-            'Monday': [],
-            'Tuesday': [],
-            'Wednesday': [],
-            'Thursday': [],
-            'Friday': [],
-            'Saturday': [],
-          };
+        if (alarmsError) {
+          console.error('Supabase error:', alarmsError);
+          res.status(500).json({ error: alarmsError.message });
+          return;
+        }
 
-          data.forEach(alarm => {
-            const dayName = daysOfWeekMap[alarm.day_of_week];
-            if (dayName) {
-              transformedData[dayName].push(alarm);
-            }
+        const soundsMap = {};
+        if (soundsData) {
+          soundsData.forEach(s => {
+            soundsMap[s.id] = s.storage_url;
           });
-          res.status(200).json(transformedData);
-          return;
         }
 
-        if (error) {
-          console.error('Supabase error:', error);
-          res.status(500).json({ error: error.message });
-          return;
+        const transformedData = {}
+        DAYS_OF_WEEK.forEach(day => {
+          transformedData[day] = []
+        })
+
+        if (alarmsData) {
+          alarmsData.forEach(alarm => {
+            const dayName = DAYS_OF_WEEK[alarm.day_of_week]
+            if (dayName) {
+              transformedData[dayName].push({
+                ...alarm,
+                sound_url: alarm.sound_id ? (soundsMap[alarm.sound_id] || null) : null,
+                warning_sound_url: alarm.warning_sound_id ? (soundsMap[alarm.warning_sound_id] || null) : null,
+              })
+            }
+          })
         }
 
-        res.status(200).json(data);
+        res.status(200).json(transformedData);
       } catch (error) {
         res.status(500).json({ error: 'An unexpected error occurred.', details: error.message });
       }
       break;
 
     case 'PUT':
-      // Create a new alarm
       try {
-        const { day_of_week, start_time, end_time, label, user_id, schedule_id } = body;
+        const { day_of_week, start_time, end_time, label, schedule_id, play_sound, sound_id, play_warning_sound, warning_sound_id, warning_lead_minutes, block_color, block_emoji } = body
 
-        // Check if required fields are present
-        if (!day_of_week && day_of_week !== 0 || !start_time || !end_time || !label || !user_id || !schedule_id) {
-          res.status(400).json({ error: 'Missing required fields: day_of_week, start_time, end_time, label, user_id, schedule_id.' });
-          return;
+        if ((!day_of_week && day_of_week !== 0) || !start_time || !end_time || !label || !schedule_id) {
+          res.status(400).json({ error: 'Missing required fields: day_of_week, start_time, end_time, label, schedule_id.' })
+          return
         }
 
-        // New validation: start_time cannot be >= end_time
+        if (!validateDayOfWeek(day_of_week)) {
+          res.status(400).json({ error: 'Invalid day of week.' })
+          return
+        }
+
+        if (!validateTime(start_time) || !validateTime(end_time)) {
+          res.status(400).json({ error: 'Invalid time format. Expected HH:MM or HH:MM:SS.' })
+          return
+        }
+
+        if (!validatePositiveInt(schedule_id)) {
+          res.status(400).json({ error: 'Schedule ID must be a valid positive integer.' })
+          return
+        }
+
+        if (!validateHexColor(block_color)) {
+          res.status(400).json({ error: 'Invalid block_color. Expected a 6-digit hex color like #4582ec.' })
+          return
+        }
+
+        if (!validateBlockEmoji(block_emoji)) {
+          res.status(400).json({ error: 'Invalid block_emoji. Expected an emoji character.' })
+          return
+        }
+
+        if (![null, undefined, ''].includes(warning_lead_minutes)) {
+          const lead = Number(warning_lead_minutes)
+          if (typeof warning_lead_minutes === 'boolean' || !Number.isInteger(lead) || lead < 1 || lead > 60) {
+            res.status(400).json({ error: 'warning_lead_minutes must be an integer between 1 and 60.' })
+            return
+          }
+        }
+
+        const config = await getAppConfig(supabase)
+        const sanitizedLabel = sanitizeString(label, config.max_label_length)
+        if (!sanitizedLabel) {
+          res.status(400).json({ error: 'Label is required and cannot be empty.' })
+          return
+        }
+        if (label.length > config.max_label_length) {
+          res.status(400).json({ error: `Label cannot exceed ${config.max_label_length} characters.` })
+          return
+        }
+
         if (start_time >= end_time) {
           res.status(400).json({ error: 'End time cannot be before or the same as start time.' });
           return;
         }
 
-        // Check if user_id is a valid user_id
-        const userExists = await supabaseService.auth.admin.getUserById(user_id);
-
-        if(userExists.error){
-          res.status(500).json({ error: userExists.error.message });
-          return;
-        }
-
-        if (!userExists.data) {
-          res.status(400).json({ error: 'Invalid user ID.' });
-          return;
-        }
-
-        // Check if a user already has an alarm that overlaps with the new one
-        const { hasOverlap, error: overlapError } = await checkAlarmOverlap(day_of_week, start_time, end_time, user_id, schedule_id);
+        const { hasOverlap, error: overlapError } = await checkAlarmOverlap(day_of_week, start_time, end_time, userId, schedule_id);
         if (overlapError) {
           res.status(500).json({ error: overlapError.message });
           return;
@@ -157,12 +197,20 @@ export default async function handler(req, res) {
         const { data, error } = await supabase
           .from('alarms')
           .insert([{
-            user_id:user_id,
+            user_id: userId,
             schedule_id: schedule_id,
             day_of_week: day_of_week,
             start_time: start_time,
             end_time: end_time,
-            label: label }])
+            label: sanitizedLabel,
+            play_sound: play_sound || false,
+            sound_id: sound_id || null,
+            play_warning_sound: play_warning_sound || false,
+            warning_sound_id: warning_sound_id || null,
+            warning_lead_minutes: warning_lead_minutes ? Number(warning_lead_minutes) : null,
+            block_color: block_color ? block_color.trim() : null,
+            block_emoji: block_emoji ? sanitizeString(block_emoji, 16) : null
+          }])
           .select()
           .single();
 
@@ -179,18 +227,59 @@ export default async function handler(req, res) {
       break;
 
     case 'PATCH':
-      // Update an existing alarm
       try {
-        const { id, start_time, end_time, label } = body;
-        if (!id) {
-          res.status(400).json({ error: 'Timer ID is required.' });
-          return;
+        const { id, start_time, end_time, label, play_sound, sound_id, play_warning_sound, warning_sound_id, warning_lead_minutes, block_color, block_emoji } = body
+        if (!validatePositiveInt(id)) {
+          res.status(400).json({ error: 'Timer ID is required and must be a valid positive integer.' })
+          return
+        }
+
+        if (start_time && !validateTime(start_time)) {
+          res.status(400).json({ error: 'Invalid start time format.' })
+          return
+        }
+
+        if (end_time && !validateTime(end_time)) {
+          res.status(400).json({ error: 'Invalid end time format.' })
+          return
+        }
+
+        if (block_color !== undefined && !validateHexColor(block_color)) {
+          res.status(400).json({ error: 'Invalid block_color. Expected a 6-digit hex color like #4582ec.' })
+          return
+        }
+
+        if (block_emoji !== undefined && !validateBlockEmoji(block_emoji)) {
+          res.status(400).json({ error: 'Invalid block_emoji. Expected an emoji character.' })
+          return
+        }
+
+        if (warning_lead_minutes !== undefined && ![null, ''].includes(warning_lead_minutes)) {
+          const lead = Number(warning_lead_minutes)
+          if (typeof warning_lead_minutes === 'boolean' || !Number.isInteger(lead) || lead < 1 || lead > 60) {
+            res.status(400).json({ error: 'warning_lead_minutes must be an integer between 1 and 60.' })
+            return
+          }
+        }
+
+        const config = await getAppConfig(supabase)
+        let sanitizedLabel
+        if (label !== undefined) {
+          sanitizedLabel = sanitizeString(label, config.max_label_length)
+          if (!sanitizedLabel) {
+            res.status(400).json({ error: 'Label cannot be empty.' })
+            return
+          }
+          if (label.length > config.max_label_length) {
+            res.status(400).json({ error: `Label cannot exceed ${config.max_label_length} characters.` })
+            return
+          }
         }
 
         const { data: alarmToUpdate, error: alarmToUpdateError } = await checkExistingAlarm({ id });
 
         if (alarmToUpdateError) {
-          if (alarmToUpdateError.code === 'PGRST116') { // No rows found
+          if (alarmToUpdateError.code === 'PGRST116') {
             res.status(404).json({ error: 'Timer not found.' });
             return;
           }
@@ -199,16 +288,26 @@ export default async function handler(req, res) {
           return;
         }
 
-        // Check if any update data is provided for start_time, end_time, or label
-        if (!start_time && !end_time && !label) {
-          res.status(400).json({ error: 'No update data provided for start_time, end_time, or label.' });
+        if (alarmToUpdate.user_id !== userId) {
+          res.status(403).json({ error: 'Forbidden: You do not own this timer.' });
+          return;
+        }
+        if (!start_time && !end_time && sanitizedLabel === undefined && play_sound === undefined && sound_id === undefined && play_warning_sound === undefined && warning_sound_id === undefined && warning_lead_minutes === undefined && block_color === undefined && block_emoji === undefined) {
+          res.status(400).json({ error: 'No update data provided for start_time, end_time, label, play_sound, sound_id, play_warning_sound, warning_sound_id, warning_lead_minutes, block_color, or block_emoji.' });
           return;
         }
 
         const updatePayload = {};
         if (start_time) updatePayload.start_time = start_time;
         if (end_time) updatePayload.end_time = end_time;
-        if (label) updatePayload.label = label;
+        if (sanitizedLabel !== undefined) updatePayload.label = sanitizedLabel;
+        if (play_sound !== undefined) updatePayload.play_sound = play_sound;
+        if (sound_id !== undefined) updatePayload.sound_id = sound_id;
+        if (play_warning_sound !== undefined) updatePayload.play_warning_sound = play_warning_sound;
+        if (warning_sound_id !== undefined) updatePayload.warning_sound_id = warning_sound_id;
+        if (warning_lead_minutes !== undefined) updatePayload.warning_lead_minutes = warning_lead_minutes ? Number(warning_lead_minutes) : null;
+        if (block_color !== undefined) updatePayload.block_color = block_color ? block_color.trim() : null;
+        if (block_emoji !== undefined) updatePayload.block_emoji = block_emoji ? sanitizeString(block_emoji, 16) : null;
 
         // New validation: If both start_time and end_time are provided or derived, check their relation
         const newStartTime = updatePayload.start_time || alarmToUpdate.start_time;
@@ -263,20 +362,29 @@ export default async function handler(req, res) {
       break;
 
     case 'DELETE':
-      // Delete an alarm or all alarms for a day
       try {
-        const { id, user_id, day_of_week, schedule_id } = body;
-        
-        if (id) {
+        const { id, day_of_week, schedule_id } = body;
+
+        if (id !== undefined) {
+          if (!validatePositiveInt(id)) {
+            res.status(400).json({ error: 'Timer ID must be a valid positive integer.' });
+            return;
+          }
+
           const { data: alarmToDelete, error: alarmToDeleteError } = await checkExistingAlarm({ id });
 
           if (alarmToDeleteError) {
-            if (alarmToDeleteError.code === 'PGRST116') { // No rows found
+            if (alarmToDeleteError.code === 'PGRST116') {
               res.status(404).json({ error: 'Timer not found.' });
               return;
             }
             console.error('Supabase error:', alarmToDeleteError);
             res.status(500).json({ error: alarmToDeleteError.message });
+            return;
+          }
+
+          if (alarmToDelete.user_id !== userId) {
+            res.status(403).json({ error: 'Forbidden: You do not own this timer.' });
             return;
           }
 
@@ -290,24 +398,29 @@ export default async function handler(req, res) {
             return;
           }
 
-          res.status(200).end(); // Delete successful
+          res.status(200).end();
           return;
-        } 
-        
-        if (user_id && schedule_id && day_of_week !== undefined) {
+        }
+
+        if (schedule_id && day_of_week !== undefined) {
+          if (!validateDayOfWeek(day_of_week) || !validatePositiveInt(schedule_id)) {
+            res.status(400).json({ error: 'Valid day_of_week and positive integer schedule_id are required.' });
+            return;
+          }
+
           const { error } = await supabase
             .from('alarms')
             .delete()
-            .eq('user_id', user_id)
-            .eq('schedule_id', schedule_id)
-            .eq('day_of_week', day_of_week);
+            .eq('user_id', userId)
+            .eq('day_of_week', day_of_week)
+            .eq('schedule_id', schedule_id);
 
           if (error) {
             res.status(500).json({ error: error.message });
             return;
           }
 
-          res.status(200).end(); // Bulk delete successful
+          res.status(200).end();
           return;
         }
 
@@ -318,7 +431,7 @@ export default async function handler(req, res) {
       break;
 
     default:
-      res.setHeader('Allow', ['POST', 'PUT', 'PATCH', 'DELETE']);
+      res.setHeader('Allow', ['GET', 'PUT', 'PATCH', 'DELETE']);
       res.status(405).end(`Method ${method} Not Allowed`);
   }
 }

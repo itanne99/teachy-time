@@ -1,19 +1,35 @@
-import createClient from "@/supabase/api";
+import createClient from "@/supabase/api"
+import { getAppConfig } from "@/services/configService"
+import { applyRateLimit } from "@/services/rateLimitService"
+import { sanitizeString, validatePositiveInt } from "@/services/validationService"
+
+async function getAuthUserId(supabase) {
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (error || !user) {
+    return { userId: null, error: 'Unauthorized' };
+  }
+  return { userId: user.id, error: null };
+}
 
 export default async function handler(req, res) {
+  if (!(await applyRateLimit(req, res, { limit: 100, windowMs: 60_000 }))) return;
+
   const { method, body } = req;
   const supabase = createClient(req, res);
 
-  switch (method) {
-    case 'POST': // Fetch all schedules for a user
-      try {
-        const { user_id } = body;
-        if (!user_id) return res.status(400).json({ error: 'User ID is required.' });
+  const { userId, error: authError } = await getAuthUserId(supabase);
+  if (authError) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return;
+  }
 
+  switch (method) {
+    case 'POST':
+      try {
         const { data, error } = await supabase
           .from('schedules')
           .select('*')
-          .eq('user_id', user_id)
+          .eq('user_id', userId)
           .order('name', { ascending: true });
 
         if (error) throw error;
@@ -23,14 +39,23 @@ export default async function handler(req, res) {
       }
       break;
 
-    case 'PUT': // Create a new schedule
+    case 'PUT':
       try {
-        const { user_id, name } = body;
-        if (!user_id || !name) return res.status(400).json({ error: 'User ID and Name are required.' });
+        const { name } = body
+        if (!name) return res.status(400).json({ error: 'Name is required.' })
+
+        const config = await getAppConfig(supabase)
+        const sanitizedName = sanitizeString(name, config.max_schedule_name_length)
+        if (!sanitizedName) {
+          return res.status(400).json({ error: 'Name is required and cannot be empty.' })
+        }
+        if (name.length > config.max_schedule_name_length) {
+          return res.status(400).json({ error: `Schedule name cannot exceed ${config.max_schedule_name_length} characters.` })
+        }
 
         const { data, error } = await supabase
           .from('schedules')
-          .insert([{ user_id, name }])
+          .insert([{ user_id: userId, name: sanitizedName }])
           .select()
           .single();
 
@@ -41,14 +66,64 @@ export default async function handler(req, res) {
       }
       break;
 
-    case 'PATCH': // Rename a schedule
+    case 'PATCH':
       try {
-        const { id, name } = body;
-        if (!id || !name) return res.status(400).json({ error: 'ID and Name are required.' });
+        const { id, name, is_default } = body
+        if (!id || (name === undefined && is_default === undefined)) {
+          return res.status(400).json({ error: 'ID and a field to update are required.' })
+        }
+        if (!validatePositiveInt(id)) return res.status(400).json({ error: 'ID must be a valid positive integer.' })
+        if (is_default !== undefined && is_default !== true) {
+          return res.status(400).json({ error: 'Cannot unset default directly; set another schedule as default.' })
+        }
+
+        const updates = {}
+        if (name !== undefined) {
+          const config = await getAppConfig(supabase)
+          const sanitizedName = sanitizeString(name, config.max_schedule_name_length)
+          if (!sanitizedName) {
+            return res.status(400).json({ error: 'Name is required and cannot be empty.' })
+          }
+          if (name.length > config.max_schedule_name_length) {
+            return res.status(400).json({ error: `Schedule name cannot exceed ${config.max_schedule_name_length} characters.` })
+          }
+          updates.name = sanitizedName
+        }
+
+        const { data: existingSchedule, error: fetchError } = await supabase
+          .from('schedules')
+          .select('user_id')
+          .eq('id', id)
+          .single();
+
+        if (fetchError) {
+          if (fetchError.code === 'PGRST116') {
+            res.status(404).json({ error: 'Schedule not found.' });
+            return;
+          }
+          throw fetchError;
+        }
+
+        if (existingSchedule.user_id !== userId) {
+          res.status(403).json({ error: 'Forbidden: You do not own this schedule.' });
+          return;
+        }
+
+        if (is_default === true) {
+          // ponytail: two-step swap; wrap in a Postgres RPC if concurrent default-toggling ever matters
+          const { error: unsetError } = await supabase
+            .from('schedules')
+            .update({ is_default: false })
+            .eq('user_id', userId)
+            .eq('is_default', true);
+
+          if (unsetError) throw unsetError;
+          updates.is_default = true;
+        }
 
         const { data, error } = await supabase
           .from('schedules')
-          .update({ name })
+          .update(updates)
           .eq('id', id)
           .select()
           .single();
@@ -60,21 +135,33 @@ export default async function handler(req, res) {
       }
       break;
 
-    case 'DELETE': // Delete a schedule
+    case 'DELETE':
       try {
         const { id } = body;
         if (!id) return res.status(400).json({ error: 'ID is required.' });
+        if (!validatePositiveInt(id)) return res.status(400).json({ error: 'ID must be a valid positive integer.' });
 
-        // Check if it's the "Main" schedule
         const { data: schedule, error: fetchError } = await supabase
           .from('schedules')
-          .select('name')
+          .select('user_id, name, is_default')
           .eq('id', id)
           .single();
 
-        if (fetchError) throw fetchError;
-        if (schedule.name.toLowerCase() === 'main') {
-          return res.status(403).json({ error: 'Cannot delete the Main schedule.' });
+        if (fetchError) {
+          if (fetchError.code === 'PGRST116') {
+            res.status(404).json({ error: 'Schedule not found.' });
+            return;
+          }
+          throw fetchError;
+        }
+
+        if (schedule.user_id !== userId) {
+          res.status(403).json({ error: 'Forbidden: You do not own this schedule.' });
+          return;
+        }
+
+        if (schedule.is_default) {
+          return res.status(403).json({ error: 'Cannot delete the default schedule.' });
         }
 
         const { error: deleteError } = await supabase
