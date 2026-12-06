@@ -68,17 +68,26 @@ export default async function handler(req, res) {
 
     case 'PATCH':
       try {
-        const { id, name } = body
-        if (!id || !name) return res.status(400).json({ error: 'ID and Name are required.' })
-        if (!validatePositiveInt(id)) return res.status(400).json({ error: 'ID must be a valid positive integer.' })
-
-        const config = await getAppConfig(supabase)
-        const sanitizedName = sanitizeString(name, config.max_schedule_name_length)
-        if (!sanitizedName) {
-          return res.status(400).json({ error: 'Name is required and cannot be empty.' })
+        const { id, name, is_default } = body
+        if (!id || (name === undefined && is_default === undefined)) {
+          return res.status(400).json({ error: 'ID and a field to update are required.' })
         }
-        if (name.length > config.max_schedule_name_length) {
-          return res.status(400).json({ error: `Schedule name cannot exceed ${config.max_schedule_name_length} characters.` })
+        if (!validatePositiveInt(id)) return res.status(400).json({ error: 'ID must be a valid positive integer.' })
+        if (is_default !== undefined && is_default !== true) {
+          return res.status(400).json({ error: 'Cannot unset default directly; set another schedule as default.' })
+        }
+
+        const updates = {}
+        if (name !== undefined) {
+          const config = await getAppConfig(supabase)
+          const sanitizedName = sanitizeString(name, config.max_schedule_name_length)
+          if (!sanitizedName) {
+            return res.status(400).json({ error: 'Name is required and cannot be empty.' })
+          }
+          if (name.length > config.max_schedule_name_length) {
+            return res.status(400).json({ error: `Schedule name cannot exceed ${config.max_schedule_name_length} characters.` })
+          }
+          updates.name = sanitizedName
         }
 
         const { data: existingSchedule, error: fetchError } = await supabase
@@ -100,9 +109,21 @@ export default async function handler(req, res) {
           return;
         }
 
+        if (is_default === true) {
+          // ponytail: two-step swap; wrap in a Postgres RPC if concurrent default-toggling ever matters
+          const { error: unsetError } = await supabase
+            .from('schedules')
+            .update({ is_default: false })
+            .eq('user_id', userId)
+            .eq('is_default', true);
+
+          if (unsetError) throw unsetError;
+          updates.is_default = true;
+        }
+
         const { data, error } = await supabase
           .from('schedules')
-          .update({ name: sanitizedName })
+          .update(updates)
           .eq('id', id)
           .select()
           .single();
@@ -122,7 +143,7 @@ export default async function handler(req, res) {
 
         const { data: schedule, error: fetchError } = await supabase
           .from('schedules')
-          .select('user_id, name')
+          .select('user_id, name, is_default')
           .eq('id', id)
           .single();
 
@@ -139,8 +160,8 @@ export default async function handler(req, res) {
           return;
         }
 
-        if (schedule.name.toLowerCase() === 'main') {
-          return res.status(403).json({ error: 'Cannot delete the Main schedule.' });
+        if (schedule.is_default) {
+          return res.status(403).json({ error: 'Cannot delete the default schedule.' });
         }
 
         const { error: deleteError } = await supabase

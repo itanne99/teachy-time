@@ -94,13 +94,13 @@ describe('API Route: /api/schedules', () => {
     expect(res._getJSONData()).toEqual(createdSchedule)
   })
 
-  it('prevents deleting the Main schedule', async () => {
-    const mainSchedule = { id: 1, user_id: 'u-123', name: 'Main' }
+  it('prevents deleting the default schedule', async () => {
+    const defaultSchedule = { id: 1, user_id: 'u-123', name: 'Main', is_default: true }
 
     const queryBuilder = {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
-      single: vi.fn().mockResolvedValue({ data: mainSchedule, error: null }),
+      single: vi.fn().mockResolvedValue({ data: defaultSchedule, error: null }),
     }
 
     mockSupabase = {
@@ -115,6 +115,112 @@ describe('API Route: /api/schedules', () => {
     await handler(req, res)
 
     expect(res._getStatusCode()).toBe(403)
-    expect(res._getJSONData()).toEqual({ error: 'Cannot delete the Main schedule.' })
+    expect(res._getJSONData()).toEqual({ error: 'Cannot delete the default schedule.' })
+  })
+
+  it('allows deleting a non-default schedule even if named Main', async () => {
+    const nonDefaultMain = { id: 1, user_id: 'u-123', name: 'Main', is_default: false }
+
+    const selectBuilder = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: nonDefaultMain, error: null }),
+    }
+    const deleteBuilder = {
+      delete: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockResolvedValue({ error: null }),
+    }
+
+    mockSupabase = {
+      auth: {
+        getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'u-123' } }, error: null }),
+      },
+      from: vi.fn()
+        .mockReturnValueOnce(selectBuilder)
+        .mockReturnValueOnce(deleteBuilder),
+    }
+    vi.mocked(createClient).mockReturnValue(mockSupabase)
+
+    const { req, res } = createApiRequest({ method: 'DELETE', body: { id: 1 } })
+    await handler(req, res)
+
+    expect(res._getStatusCode()).toBe(200)
+    expect(deleteBuilder.delete).toHaveBeenCalled()
+  })
+
+  it('sets a schedule as default on PATCH and unsets previous default', async () => {
+    const updatedSchedule = { id: 2, user_id: 'u-123', name: 'Summer Term', is_default: true }
+
+    const ownershipBuilder = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: { user_id: 'u-123' }, error: null }),
+    }
+    const unsetBuilder = {
+      update: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+    }
+    unsetBuilder.eq.mockReturnValueOnce(unsetBuilder).mockResolvedValueOnce({ error: null })
+
+    const setBuilder = {
+      update: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: updatedSchedule, error: null }),
+    }
+
+    mockSupabase = {
+      auth: {
+        getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'u-123' } }, error: null }),
+      },
+      from: vi.fn()
+        .mockReturnValueOnce(ownershipBuilder)
+        .mockReturnValueOnce(unsetBuilder)
+        .mockReturnValueOnce(setBuilder),
+    }
+    vi.mocked(createClient).mockReturnValue(mockSupabase)
+
+    const { req, res } = createApiRequest({ method: 'PATCH', body: { id: 2, is_default: true } })
+    await handler(req, res)
+
+    expect(res._getStatusCode()).toBe(200)
+    expect(res._getJSONData()).toEqual(updatedSchedule)
+    expect(unsetBuilder.update).toHaveBeenCalledWith({ is_default: false })
+    expect(setBuilder.update).toHaveBeenCalledWith({ is_default: true })
+  })
+
+  it('returns 400 on PATCH when is_default is false', async () => {
+    mockSupabase = {
+      auth: {
+        getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'u-123' } }, error: null }),
+      },
+    }
+    vi.mocked(createClient).mockReturnValue(mockSupabase)
+
+    const { req, res } = createApiRequest({ method: 'PATCH', body: { id: 2, is_default: false } })
+    await handler(req, res)
+
+    expect(res._getStatusCode()).toBe(400)
+  })
+
+  it('returns 403 on PATCH when user does not own the schedule', async () => {
+    const ownershipBuilder = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: { user_id: 'other-user' }, error: null }),
+    }
+
+    mockSupabase = {
+      auth: {
+        getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'u-123' } }, error: null }),
+      },
+      from: vi.fn().mockReturnValue(ownershipBuilder),
+    }
+    vi.mocked(createClient).mockReturnValue(mockSupabase)
+
+    const { req, res } = createApiRequest({ method: 'PATCH', body: { id: 2, is_default: true } })
+    await handler(req, res)
+
+    expect(res._getStatusCode()).toBe(403)
   })
 })
