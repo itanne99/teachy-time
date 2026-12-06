@@ -217,12 +217,10 @@ export const AlterAlarm = ({ show, onHide, onSave, alarm, day, validationError }
                 type="checkbox"
                 label="Enable sound"
                 checked={!!currentAlarm?.play_sound}
-                disabled={userSounds.length === 0}
                 onChange={(e) => handleChange('play_sound', e.target.checked)}
-                title={userSounds.length === 0 ? "Upload sounds in your Profile first" : undefined}
               />
             </div>
-            {currentAlarm?.play_sound && userSounds.length > 0 && (
+            {currentAlarm?.play_sound && (
               <Form.Select
                 className="mt-2"
                 value={currentAlarm?.sound_id || "__default__"}
@@ -232,20 +230,26 @@ export const AlterAlarm = ({ show, onHide, onSave, alarm, day, validationError }
                 }}
               >
                 <option value="__default__">Default ({defaultSound ? "custom" : "wind chimes"})</option>
-                {userSounds.map(s => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
+                <optgroup label="Preset Chimes">
+                  {PRESET_CHIMES.map(s => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </optgroup>
+                {userSounds.length > 0 && (
+                  <optgroup label="My Sounds">
+                    {userSounds.map(s => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </optgroup>
+                )}
               </Form.Select>
-            )}
-            {userSounds.length === 0 && (
-              <Form.Text className="text-muted">Upload sounds in your Profile to enable alarm sounds.</Form.Text>
             )}
           </Form.Group>
 
           <Form.Group className="mt-3 pt-3 border-top" controlId="formAlarmWarningSound">
             <Form.Label className="small fw-semibold text-muted">
               <Bell size={14} className="me-1" />
-              Warning Chime ({warningLeadMinutes} min before end)
+              Warning Chime ({currentAlarm?.warning_lead_minutes || warningLeadMinutes} min before end)
             </Form.Label>
             <div className="d-flex align-items-center gap-2">
               <Form.Check
@@ -256,7 +260,19 @@ export const AlterAlarm = ({ show, onHide, onSave, alarm, day, validationError }
               />
             </div>
             {currentAlarm?.play_warning_sound && (
-              <Form.Select
+              <>
+                <Form.Select
+                  aria-label="Warning chime lead time"
+                  className="mt-2"
+                  value={currentAlarm?.warning_lead_minutes || ''}
+                  onChange={(e) => handleChange('warning_lead_minutes', e.target.value ? Number(e.target.value) : null)}
+                >
+                  <option value="">Default ({warningLeadMinutes} min before end)</option>
+                  {[1, 2, 3, 5, 10, 15].map((m) => (
+                    <option key={m} value={m}>{m} min before end</option>
+                  ))}
+                </Form.Select>
+                <Form.Select
                 className="mt-2"
                 value={currentAlarm?.warning_sound_id || "__default__"}
                 onChange={(e) => {
@@ -265,13 +281,25 @@ export const AlterAlarm = ({ show, onHide, onSave, alarm, day, validationError }
                 }}
               >
                 <option value="__default__">Default warning</option>
-                {PRESET_WARNING_CHIMES.map(s => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-                {userSounds.map(s => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
+                <optgroup label="Warning Chimes">
+                  {PRESET_WARNING_CHIMES.map(s => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="Preset Chimes">
+                  {PRESET_CHIMES.map(s => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </optgroup>
+                {userSounds.length > 0 && (
+                  <optgroup label="My Sounds">
+                    {userSounds.map(s => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </optgroup>
+                )}
               </Form.Select>
+              </>
             )}
           </Form.Group>
         </Form>

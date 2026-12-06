@@ -80,7 +80,7 @@ export default async function handler(req, res) {
           return;
         }
 
-        let queryBuilder = supabase.from('alarms').select('id, label, day_of_week, start_time, end_time, user_id, schedule_id, play_sound, sound_id, play_warning_sound, warning_sound_id, block_color, block_emoji');
+        let queryBuilder = supabase.from('alarms').select('id, label, day_of_week, start_time, end_time, user_id, schedule_id, play_sound, sound_id, play_warning_sound, warning_sound_id, warning_lead_minutes, block_color, block_emoji');
 
         queryBuilder = queryBuilder.eq('user_id', userId).eq('schedule_id', schedule_id);
 
@@ -128,7 +128,7 @@ export default async function handler(req, res) {
 
     case 'PUT':
       try {
-        const { day_of_week, start_time, end_time, label, schedule_id, play_sound, sound_id, play_warning_sound, warning_sound_id, block_color, block_emoji } = body
+        const { day_of_week, start_time, end_time, label, schedule_id, play_sound, sound_id, play_warning_sound, warning_sound_id, warning_lead_minutes, block_color, block_emoji } = body
 
         if ((!day_of_week && day_of_week !== 0) || !start_time || !end_time || !label || !schedule_id) {
           res.status(400).json({ error: 'Missing required fields: day_of_week, start_time, end_time, label, schedule_id.' })
@@ -158,6 +158,14 @@ export default async function handler(req, res) {
         if (!validateBlockEmoji(block_emoji)) {
           res.status(400).json({ error: 'Invalid block_emoji. Expected an emoji character.' })
           return
+        }
+
+        if (![null, undefined, ''].includes(warning_lead_minutes)) {
+          const lead = Number(warning_lead_minutes)
+          if (!Number.isInteger(lead) || lead < 1 || lead > 60) {
+            res.status(400).json({ error: 'warning_lead_minutes must be an integer between 1 and 60.' })
+            return
+          }
         }
 
         const config = await getAppConfig(supabase)
@@ -199,6 +207,7 @@ export default async function handler(req, res) {
             sound_id: sound_id || null,
             play_warning_sound: play_warning_sound || false,
             warning_sound_id: warning_sound_id || null,
+            warning_lead_minutes: warning_lead_minutes ? Number(warning_lead_minutes) : null,
             block_color: block_color ? block_color.trim() : null,
             block_emoji: block_emoji ? sanitizeString(block_emoji, 16) : null
           }])
@@ -219,7 +228,7 @@ export default async function handler(req, res) {
 
     case 'PATCH':
       try {
-        const { id, start_time, end_time, label, play_sound, sound_id, play_warning_sound, warning_sound_id, block_color, block_emoji } = body
+        const { id, start_time, end_time, label, play_sound, sound_id, play_warning_sound, warning_sound_id, warning_lead_minutes, block_color, block_emoji } = body
         if (!validatePositiveInt(id)) {
           res.status(400).json({ error: 'Timer ID is required and must be a valid positive integer.' })
           return
@@ -243,6 +252,14 @@ export default async function handler(req, res) {
         if (block_emoji !== undefined && !validateBlockEmoji(block_emoji)) {
           res.status(400).json({ error: 'Invalid block_emoji. Expected an emoji character.' })
           return
+        }
+
+        if (warning_lead_minutes !== undefined && ![null, ''].includes(warning_lead_minutes)) {
+          const lead = Number(warning_lead_minutes)
+          if (!Number.isInteger(lead) || lead < 1 || lead > 60) {
+            res.status(400).json({ error: 'warning_lead_minutes must be an integer between 1 and 60.' })
+            return
+          }
         }
 
         const config = await getAppConfig(supabase)
@@ -275,8 +292,8 @@ export default async function handler(req, res) {
           res.status(403).json({ error: 'Forbidden: You do not own this timer.' });
           return;
         }
-        if (!start_time && !end_time && sanitizedLabel === undefined && play_sound === undefined && sound_id === undefined && play_warning_sound === undefined && warning_sound_id === undefined && block_color === undefined && block_emoji === undefined) {
-          res.status(400).json({ error: 'No update data provided for start_time, end_time, label, play_sound, sound_id, play_warning_sound, warning_sound_id, block_color, or block_emoji.' });
+        if (!start_time && !end_time && sanitizedLabel === undefined && play_sound === undefined && sound_id === undefined && play_warning_sound === undefined && warning_sound_id === undefined && warning_lead_minutes === undefined && block_color === undefined && block_emoji === undefined) {
+          res.status(400).json({ error: 'No update data provided for start_time, end_time, label, play_sound, sound_id, play_warning_sound, warning_sound_id, warning_lead_minutes, block_color, or block_emoji.' });
           return;
         }
 
@@ -288,6 +305,7 @@ export default async function handler(req, res) {
         if (sound_id !== undefined) updatePayload.sound_id = sound_id;
         if (play_warning_sound !== undefined) updatePayload.play_warning_sound = play_warning_sound;
         if (warning_sound_id !== undefined) updatePayload.warning_sound_id = warning_sound_id;
+        if (warning_lead_minutes !== undefined) updatePayload.warning_lead_minutes = warning_lead_minutes ? Number(warning_lead_minutes) : null;
         if (block_color !== undefined) updatePayload.block_color = block_color ? block_color.trim() : null;
         if (block_emoji !== undefined) updatePayload.block_emoji = block_emoji ? sanitizeString(block_emoji, 16) : null;
 

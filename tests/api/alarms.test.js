@@ -208,4 +208,49 @@ describe('API Route: /api/alarms', () => {
     expect(res._getStatusCode()).toBe(200)
     expect(updateMock).toHaveBeenCalledWith({ block_color: null, block_emoji: null })
   })
+
+  it('persists preset string IDs for sound_id and warning_sound_id on PATCH', async () => {
+    const updatedAlarm = {
+      id: 1,
+      user_id: 'u-123',
+      play_sound: true,
+      sound_id: 'preset-bell',
+      play_warning_sound: true,
+      warning_sound_id: 'preset-piano',
+    }
+    const updateSingle = vi.fn().mockResolvedValue({ data: updatedAlarm, error: null })
+    const selectSingle = vi.fn().mockResolvedValue({ data: { id: 1, user_id: 'u-123', start_time: '09:00', end_time: '10:00' }, error: null })
+    const updateMock = vi.fn().mockReturnValue({
+      eq: vi.fn().mockReturnValue({
+        select: vi.fn().mockReturnValue({ single: updateSingle }),
+      }),
+    })
+
+    mockSupabase = {
+      auth: {
+        getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'u-123' } }, error: null }),
+      },
+      from: vi.fn().mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({ single: selectSingle }),
+        }),
+        update: updateMock,
+      }),
+    }
+    vi.mocked(createClient).mockReturnValue(mockSupabase)
+
+    const { req, res } = createApiRequest({
+      method: 'PATCH',
+      body: { id: 1, play_sound: true, sound_id: 'preset-bell', play_warning_sound: true, warning_sound_id: 'preset-piano' },
+    })
+    await handler(req, res)
+
+    expect(res._getStatusCode()).toBe(200)
+    expect(updateMock).toHaveBeenCalledWith({
+      play_sound: true,
+      sound_id: 'preset-bell',
+      play_warning_sound: true,
+      warning_sound_id: 'preset-piano',
+    })
+  })
 })
