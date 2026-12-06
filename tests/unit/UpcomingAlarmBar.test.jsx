@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import React from 'react'
 import { render, act } from '@testing-library/react'
-import UpcomingAlarmBar from '@/components/UpcomingAlarm/UpcomingAlarmBar.jsx'
+import UpcomingAlarmBar from '@/components/UpcomingAlarm/UpcomingAlarmBar'
 import { useAudioStore } from '@/services/stores/useAudioStore'
 
 describe('UpcomingAlarmBar Audio Triggering Lifecycle', () => {

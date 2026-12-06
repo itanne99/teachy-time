@@ -253,4 +253,41 @@ describe('API Route: /api/alarms', () => {
       warning_sound_id: 'preset-piano',
     })
   })
+
+  it('rejects PUT and PATCH with invalid warning_lead_minutes (boolean, 0, or 61)', async () => {
+    mockSupabase = {
+      auth: {
+        getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'u-123' } }, error: null }),
+      },
+    }
+    vi.mocked(createClient).mockReturnValue(mockSupabase)
+
+    for (const invalidLead of [true, 0, 61]) {
+      const { req: putReq, res: putRes } = createApiRequest({
+        method: 'PUT',
+        body: {
+          day_of_week: 1,
+          start_time: '09:00',
+          end_time: '10:00',
+          label: 'Math',
+          schedule_id: 1,
+          warning_lead_minutes: invalidLead,
+        },
+      })
+      await handler(putReq, putRes)
+      expect(putRes._getStatusCode()).toBe(400)
+      expect(putRes._getJSONData().error).toMatch(/warning_lead_minutes/i)
+
+      const { req: patchReq, res: patchRes } = createApiRequest({
+        method: 'PATCH',
+        body: {
+          id: 1,
+          warning_lead_minutes: invalidLead,
+        },
+      })
+      await handler(patchReq, patchRes)
+      expect(patchRes._getStatusCode()).toBe(400)
+      expect(patchRes._getJSONData().error).toMatch(/warning_lead_minutes/i)
+    }
+  })
 })

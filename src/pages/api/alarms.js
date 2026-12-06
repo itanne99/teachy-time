@@ -162,7 +162,7 @@ export default async function handler(req, res) {
 
         if (![null, undefined, ''].includes(warning_lead_minutes)) {
           const lead = Number(warning_lead_minutes)
-          if (!Number.isInteger(lead) || lead < 1 || lead > 60) {
+          if (typeof warning_lead_minutes === 'boolean' || !Number.isInteger(lead) || lead < 1 || lead > 60) {
             res.status(400).json({ error: 'warning_lead_minutes must be an integer between 1 and 60.' })
             return
           }
@@ -256,7 +256,7 @@ export default async function handler(req, res) {
 
         if (warning_lead_minutes !== undefined && ![null, ''].includes(warning_lead_minutes)) {
           const lead = Number(warning_lead_minutes)
-          if (!Number.isInteger(lead) || lead < 1 || lead > 60) {
+          if (typeof warning_lead_minutes === 'boolean' || !Number.isInteger(lead) || lead < 1 || lead > 60) {
             res.status(400).json({ error: 'warning_lead_minutes must be an integer between 1 and 60.' })
             return
           }

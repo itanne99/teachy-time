@@ -212,6 +212,7 @@ export default function Schedules() {
                             onClick={() => handleSetDefault(schedule.id)}
                             disabled={loading}
                             title="Set as Default"
+                            aria-label="Set as Default"
                           >
                             <Star size={16} />
                           </Button>
