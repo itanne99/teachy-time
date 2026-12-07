@@ -3,7 +3,7 @@ name: Deploy Supabase to Production
 on:
   push:
     branches:
-      - main
+      - master
     paths:
       - 'supabase/**'
   workflow_dispatch: # Allows manual triggering from the GitHub Actions UI
